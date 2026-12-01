@@ -1,0 +1,84 @@
+# ============================================================
+# Sentinella iPizza — un controllo ogni 5 minuti.
+#
+# Sta in un repository pubblico a parte perché qui i minuti di
+# GitHub Actions sono gratuiti e illimitati: nel repository
+# privato di iPizza un controllo ogni 5 minuti ne brucerebbe
+# circa 8.600 al mese contro i 2.000 inclusi.
+#
+# Il log è pubblico: lo script non stampa mai indirizzi, chiavi
+# o chat. Tutto ciò che è riservato sta nei secret.
+# ============================================================
+name: Sentinella iPizza
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+# Un giro alla volta: quello che sta ascoltando il tasto «Riavvia»
+# non va interrotto né doppiato da quello successivo.
+concurrency:
+  group: sentinella
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write   # salvare lo stato in cache e tenere sveglio il workflow
+
+jobs:
+  controllo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      # Lo stato (da quando è fermo, quando si è riavviato, ultimo segno di
+      # vita) passa da un giro all'altro in cache: si riprende la più recente.
+      - name: Riprendi lo stato
+        uses: actions/cache/restore@v4
+        with:
+          path: stato.json
+          key: stato-${{ github.run_id }}
+          restore-keys: stato-
+
+      - name: Impronta dello stato prima
+        id: prima
+        run: echo "h=$(sha256sum stato.json 2>/dev/null | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Controlla
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node sentinella.mjs
+
+      - name: Impronta dello stato dopo
+        id: dopo
+        if: always()
+        run: echo "h=$(sha256sum stato.json 2>/dev/null | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      # Si salva solo quando lo stato è cambiato: nei giri normali non cambia.
+      - name: Salva lo stato
+        if: always() && steps.dopo.outputs.h != '' && steps.dopo.outputs.h != steps.prima.outputs.h
+        uses: actions/cache/save@v4
+        with:
+          path: stato.json
+          key: stato-${{ github.run_id }}
+
+      # GitHub spegne i controlli programmati dei repository pubblici dopo 60
+      # giorni senza attività. Riabilitarsi a ogni giro dovrebbe azzerare il
+      # conto; se non bastasse, il segno di vita del lunedì smette di arrivare
+      # e ce ne si accorge.
+      - name: Tieni sveglio il workflow
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/sentinella.yml/enable" --silent
