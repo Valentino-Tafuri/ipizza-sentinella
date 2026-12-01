@@ -15,6 +15,11 @@ on:
   schedule:
     - cron: '*/5 * * * *'
   workflow_dispatch:
+    inputs:
+      prova:
+        description: 'Giro di prova: manda un messaggio su Telegram e verifica la chiave di riavvio'
+        type: boolean
+        default: false
 
 # Un giro alla volta: quello che sta ascoltando il tasto «Riavvia»
 # non va interrotto né doppiato da quello successivo.
@@ -40,7 +45,7 @@ jobs:
       # Lo stato (da quando è fermo, quando si è riavviato, ultimo segno di
       # vita) passa da un giro all'altro in cache: si riprende la più recente.
       - name: Riprendi lo stato
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: stato.json
           key: stato-${{ github.run_id }}
@@ -57,6 +62,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PROVA: ${{ inputs.prova && '1' || '' }}
         run: node sentinella.mjs
 
       - name: Impronta dello stato dopo
@@ -67,7 +73,7 @@ jobs:
       # Si salva solo quando lo stato è cambiato: nei giri normali non cambia.
       - name: Salva lo stato
         if: always() && steps.dopo.outputs.h != '' && steps.dopo.outputs.h != steps.prima.outputs.h
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: stato.json
           key: stato-${{ github.run_id }}

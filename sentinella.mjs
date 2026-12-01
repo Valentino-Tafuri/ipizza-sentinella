@@ -125,6 +125,24 @@ async function ascoltaTocco(codiceTasto) {
 async function main() {
   if (!URL_DB || !ANON || !BOT || !CHAT) { console.log('Configurazione incompleta: mancano dei secret.'); process.exit(2); }
   const stato = leggiStato();
+
+  // Giro di prova (lanciato a mano): un messaggio vero su Telegram e una verifica
+  // in sola lettura della chiave di riavvio. Non riavvia niente.
+  if (env.PROVA === '1') {
+    const c = await unControllo();
+    let chiave = 'assente: avviso sì, riavvio no';
+    if (PAT && ref) {
+      try {
+        const r = await fetch(`${MGMT}/v1/projects/${ref}/health?services=db`, { headers: { Authorization: `Bearer ${PAT}` }, signal: AbortSignal.timeout(20_000) });
+        chiave = r.ok ? 'valida' : `RIFIUTATA da Supabase (errore ${r.status})`;
+      } catch { chiave = 'non verificabile (nessuna risposta)'; }
+    }
+    console.log(`Prova: database HTTP ${c}, chiave di riavvio ${chiave}`);
+    const m = await scrivi(`🟢 Sentinella iPizza accesa (giro di prova delle ${ora()}).\nDatabase: ${c === 200 ? 'risponde' : `NON risponde (${c})`}\nChiave di riavvio: ${chiave}\nDa ora controllo ogni 5 minuti.`);
+    if (!m.ok) process.exit(1);
+    return;
+  }
+
   const esito = await controlla();
   console.log(`Controllo: ${esito.su ? 'su' : 'FERMO'} (HTTP ${esito.codice})`);
 
